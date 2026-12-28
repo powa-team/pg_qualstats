@@ -2500,15 +2500,13 @@ pgqs_memsize(void)
 	else
 		size = add_size(size, hash_estimate_size(pgqs_max, sizeof(pgqsEntry)));
 
-	if (pgqs_track_constants)
-	{
-		/*
-		 * In that case, we also need an additional struct for storing
-		 * non-normalized queries.
-		 */
-		size = add_size(size, hash_estimate_size(pgqs_max,
-												 sizeof(pgqsQueryStringEntry) + pgqs_query_size * sizeof(char)));
-	}
+	/*
+	 * Always reserve space for the example query hash table since
+	 * pg_qualstats.track_constants is PGC_USERSET and pgqs_shmem_startup()
+	 * creates pg_qualqueryexamples_hash unconditionally.
+	 */
+	size = add_size(size, hash_estimate_size(pgqs_max,
+											 sizeof(pgqsQueryStringEntry) + pgqs_query_size * sizeof(char)));
 #if PG_VERSION_NUM >= 90600
 	size = add_size(size, MAXALIGN(pgqs_sampled_array_size()));
 #endif
