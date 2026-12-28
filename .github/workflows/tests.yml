@@ -123,5 +123,35 @@ jobs:
     - name: Run pg_qualstats tests for postgres ${{ matrix.postgres_major_version }}
       run: make installcheck || ( errcode=$?; cat regression.diffs && exit $errcode )
 
+    - name: Test startup with track_constants = off
+      run: |
+        cat <<'EOF' >> $DATADIR/postgresql.conf
+        pg_qualstats.track_constants = off
+        pg_qualstats.max = 10000
+        track_activity_query_size = 8192
+        EOF
+        pg_ctl -D $DATADIR -l $LOGFILE restart || { cat $LOGFILE; exit 1; }
+        psql -v ON_ERROR_STOP=1 contrib_regression <<'EOF'
+        DO $$
+        BEGIN
+          IF current_setting('pg_qualstats.track_constants') <> 'off' THEN
+            RAISE EXCEPTION 'expected pg_qualstats.track_constants to be off, got %',
+              current_setting('pg_qualstats.track_constants');
+          END IF;
+        END $$;
+        SET pg_qualstats.sample_rate = 1;
+        SET pg_qualstats.track_constants = on;
+        SELECT "PGQS".pg_qualstats_reset();
+        CREATE TABLE pgqs_tco (id int);
+        SELECT COUNT(*) FROM pgqs_tco WHERE id = 2;
+        DO $$
+        BEGIN
+          IF NOT EXISTS (SELECT 1 FROM "PGQS".pg_qualstats_example_queries()) THEN
+            RAISE EXCEPTION 'expected example queries when track_constants is enabled in session';
+          END IF;
+        END $$;
+        DROP TABLE pgqs_tco;
+        EOF
+
     - name: Stop the running postgres ${{ matrix.postgres_major_version }} server
       run: pg_ctl -D $DATADIR stop
